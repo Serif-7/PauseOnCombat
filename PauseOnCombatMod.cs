@@ -1,4 +1,5 @@
 using System.Numerics;
+using Meitou.Data.Ui;
 using Meitou.Game.Ui;
 using Meitou.Modding;
 using Meitou.Simulation;
@@ -40,6 +41,12 @@ public sealed class PauseOnCombatMod : IMod
     // The world the sets belong to; a load or new game starts over without pausing.
     int _world = -1;
 
+    /// <summary>
+    /// The toggle's hover text, shared by the Faithful HUD button and the Meitou HUD pill.
+    /// </summary>
+    const string ToggleTooltip =
+        "Pause the game when one of your characters starts a fight or is attacked. Turns off when triggered.";
+
     float _uiScale = 1;
     internal float UiScale => _uiScale;
 
@@ -50,7 +57,8 @@ public sealed class PauseOnCombatMod : IMod
     {
         _context = context;
         _group = context.AddSettings(_settings);   // the player's saved value is applied before this returns
-        context.AddUi(new PauseOnCombatHud(this));
+        context.AddUi(new PauseOnCombatHud(this));             // Faithful UI: drawn only while the Faithful HUD shows
+        context.MeitouUi.AddUtilityPill("toggle", 0, DrawPill);  // Meitou UI: drawn only while the Meitou HUD shows
         context.AddFrame(OnFrame);
         context.Log($"loaded (pause on combat: {(_settings.Enabled ? "on" : "off")})");
     }
@@ -74,6 +82,15 @@ public sealed class PauseOnCombatMod : IMod
         enabled.Set(on);
     }
 
+
+    /// <summary>
+    /// The Meitou HUD's toggle: a pill just above the Command Dock's speed controls, its pip lit while pausing on combat is on. The pill's
+    /// slot is 92 logical px wide, so the label is short and the tooltip says the rest. Host thread, each HUD frame.
+    /// </summary>
+    void DrawPill(MeitouHudContext hud, IMeitouCanvas ui, UiRect rect)
+    {
+        if (ui.StanceToggle("toggle", rect, "Combat", Enabled, tooltip: ToggleTooltip)) Toggle();
+    }
 
     /// <summary>
     /// Once a frame on the host's thread. Must not touch the world: it only reads the snapshot and calls the interface's pause.
@@ -118,7 +135,7 @@ public sealed class PauseOnCombatMod : IMod
     }
 
     /// <summary>
-    /// A button on the HUD, next to the time and speed controls, that turns pausing on combat on and off.
+    /// A button on the Faithful HUD, next to the time and speed controls, that turns pausing on combat on and off.
     /// </summary>
     public sealed class PauseOnCombatHud(PauseOnCombatMod mod) : IUiExtension
     {
@@ -145,7 +162,7 @@ public sealed class PauseOnCombatMod : IMod
                     Placement = new UiPlacement(Width: 150 * UiScale, Height: 26 * UiScale, Right: 40 * UiScale, Bottom: 4 * UiScale),
                                            Text = mod.Enabled ? "Combat pause: ON" : "Combat pause: OFF",
                                            //TextColour = mod.Enabled ? new Vector4(0.55f, 0.9f, 0.55f, 1) : new Vector4(0.75f, 0.75f, 0.75f, 1),
-                                           Tooltip = "Pause the game when one of your characters starts a fight or is attacked. Turns off when triggered.",
+                                           Tooltip = ToggleTooltip,
                                            Action = toggle,
                 };
             });

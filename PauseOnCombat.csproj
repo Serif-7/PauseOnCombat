@@ -11,7 +11,7 @@
 
   <ItemGroup>
     <!-- Meitou's reference assemblies (MeitouClient, Simulation, Core, Data, 0Harmony), all Private="false". Match your game version. -->
-    <PackageReference Include="Meitou.References" Version="0.26.2" />
+    <PackageReference Include="Meitou.References" Version="0.28.0" />
   </ItemGroup>
 
   <ItemGroup>
