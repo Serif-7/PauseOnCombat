@@ -13,7 +13,7 @@ public sealed class PauseOnCombatSettings
 {
     [Setting("Pause on combat",
              Hint = "Pause the game whenever one of your characters, in any squad, starts a fight or is attacked.")]
-             public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; } = true;
 
     // [Setting("Adjust Button Location",
     //          Hint = "Change the position of the Combat Pause toggle on the screen.")]
@@ -57,8 +57,7 @@ public sealed class PauseOnCombatMod : IMod
     {
         _context = context;
         _group = context.AddSettings(_settings);   // the player's saved value is applied before this returns
-        context.AddUi(new PauseOnCombatHud(this));             // Faithful UI: drawn only while the Faithful HUD shows
-        context.MeitouUi.AddUtilityPill("toggle", 0, DrawPill);  // Meitou UI: drawn only while the Meitou HUD shows
+        context.AddUi(new PauseOnCombatHud(this));   // the toggle button, in both the Faithful and the Meitou UI
         context.AddFrame(OnFrame);
         context.Log($"loaded (pause on combat: {(_settings.Enabled ? "on" : "off")})");
     }
@@ -84,18 +83,10 @@ public sealed class PauseOnCombatMod : IMod
 
 
     /// <summary>
-    /// The Meitou HUD's toggle: a pill just above the Command Dock's speed controls, its pip lit while pausing on combat is on. The pill's
-    /// slot is 92 logical px wide, so the label is short and the tooltip says the rest. Host thread, each HUD frame.
-    /// </summary>
-    void DrawPill(MeitouHudContext hud, IMeitouCanvas ui, UiRect rect)
-    {
-        if (ui.StanceToggle("toggle", rect, "Combat", Enabled, tooltip: ToggleTooltip)) Toggle();
-    }
-
-    /// <summary>
     /// Once a frame on the host's thread. Must not touch the world: it only reads the snapshot and calls the interface's pause.
     /// </summary>
-    void OnFrame(ModFrame frame) {
+    void OnFrame(ModFrame frame)
+    {
 
         _uiScale = frame.UiScale; //Your UiScale was declared locally in OnFrame, but you never assign it to _uiScale. Consequently, mod.UiScale remains 1 regardless of the actual game UI scale.
 
@@ -127,7 +118,8 @@ public sealed class PauseOnCombatMod : IMod
         if (starter is null || newWorld || !_settings.Enabled) return;
         if (frame.Paused) return;   // already stopped (menu, player pause)
 
-        if (_context.Interface.Pause(true)) {
+        if (_context.Interface.Pause(true))
+        {
             frame.Notify(_context.Tr($"Combat started ({starter}): game paused"));
             SetEnabled(false);   // one-shot: the button shows OFF until the player turns it back on
         }
@@ -135,38 +127,92 @@ public sealed class PauseOnCombatMod : IMod
     }
 
     /// <summary>
-    /// A button on the Faithful HUD, next to the time and speed controls, that turns pausing on combat on and off.
+    /// A button on the HUD that turns pausing on combat on and off: in the Faithful UI just above the time and speed controls, in the Meitou UI
+    /// just above the Command Dock.
     /// </summary>
     public sealed class PauseOnCombatHud(PauseOnCombatMod mod) : IUiExtension
     {
+        /// <summary>
+        /// The Meitou HUD's Command Dock at its default place (MeitouClient v0.28.0+ <c>HudLayoutConfig</c>, <c>CommandDock</c>): anchored
+        /// bottom-right, 16 logical px in from both edges, 498 x 248 logical px. Its own mod pills take the strip 32 px above its top from the
+        /// left, so the button sits above its right end, with the same 6 px gap.
+        /// </summary>
+        const float DockInset = 16, DockHeight = 248, DockGap = 6;
+
+        /// <summary>
+        /// The button's logical size, the same in both UIs.
+        /// </summary>
+        const float ButtonWidth = 150, ButtonHeight = 26;
+
+        string _toggle = "";
+        string _buttonStyle = "";
+
         public string Id => "pause-on-combat";
 
         public void Register(UiRegistration registration)
         {
-            string toggle = registration.RegisterAction("toggle", _ => mod.Toggle());
+            _toggle = registration.RegisterAction("toggle", _ => mod.Toggle());
 
             // Kenshi's standard button look; its normal / highlighted / pushed states come with the skin
-            string buttonStyle = registration.RegisterStyle("button", new UiStyle
+            _buttonStyle = registration.RegisterStyle("button", new UiStyle
             {
                 Skin = "Kenshi_Button1Skin",
                 TextAlign = "Center",
             });
 
-            registration.AddScreenControls(UiScreens.Hud, "SpeedButtonsPanel", UiAnchorPlacement.Above, _ => {
+            // Faithful UI: the HUD's own widgets; the engine adds these only while the Faithful HUD shows.
+            registration.AddScreenControls(UiScreens.Hud, "SpeedButtonsPanel", UiAnchorPlacement.Above, _ => FaithfulButton());
 
-                float UiScale = mod.UiScale;
+            // Meitou UI: its HUD has no SpeedButtonsPanel, so the button goes on the overlay, in that mode only.
+            registration.Contribute(UiSlots.Overlay, MeitouButton, mode: UiMode.Meitou);
+        }
 
-                return new UiNode("pause-on-combat-toggle", UiNodeKind.Button)
-                {
-                    Style = buttonStyle,
-                    Placement = new UiPlacement(Width: 150 * UiScale, Height: 26 * UiScale, Right: 40 * UiScale, Bottom: 4 * UiScale),
-                                           Text = mod.Enabled ? "Combat pause: ON" : "Combat pause: OFF",
-                                           //TextColour = mod.Enabled ? new Vector4(0.55f, 0.9f, 0.55f, 1) : new Vector4(0.75f, 0.75f, 0.75f, 1),
-                                           Tooltip = ToggleTooltip,
-                                           Action = toggle,
-                };
-            });
+        /// <summary>
+        /// The Faithful HUD's button, just above the speed buttons.
+        /// </summary>
+        UiNode FaithfulButton()
+        {
+            float s = mod.UiScale;
+            var placement = new UiPlacement(Width: ButtonWidth * s, Height: ButtonHeight * s, Right: 40 * s, Bottom: 4 * s);
+            return Button(placement);
+        }
 
+        /// <summary>
+        /// The Meitou HUD's button, on the full-screen overlay just above the right end of the Command Dock at its default place.
+        /// </summary>
+        UiNode MeitouButton(UiFrameContext frame)
+        {
+            float s = MeitouHudScale(frame.Viewport);
+            float bottom = (DockInset + DockHeight + DockGap) * s;
+            var placement = new UiPlacement(Width: ButtonWidth * s, Height: ButtonHeight * s, Right: DockInset * s, Bottom: bottom);
+            return Button(placement);
+        }
+
+        /// <summary>
+        /// The toggle button at <paramref name="placement"/>, showing whether pausing on combat is on.
+        /// </summary>
+        UiNode Button(UiPlacement placement) => new("pause-on-combat-toggle", UiNodeKind.Button)
+        {
+            Style = _buttonStyle,
+            Placement = placement,
+            Text = mod.Enabled ? "Combat pause: ON" : "Combat pause: OFF",
+            //TextColour = mod.Enabled ? new Vector4(0.55f, 0.9f, 0.55f, 1) : new Vector4(0.75f, 0.75f, 0.75f, 1),
+            Tooltip = ToggleTooltip,
+            Action = _toggle,
+        };
+
+        /// <summary>
+        /// The Meitou HUD's own scale (MeitouClient v0.28.0+ <c>HudComposer.ComputeBaseScale</c>), so the button lines up with its docks: the
+        /// screen against 1920 x 1080, times 1.11, times the player's Interface scale. That setting is not given to mods directly, so it is
+        /// recovered from <see cref="ModFrame.UiScale"/>, which is the screen height over 1080 times it.
+        /// </summary>
+        float MeitouHudScale(UiRect viewport)
+        {
+            if (viewport.Height <= 0) return mod.UiScale;
+
+            float interfaceScale = mod.UiScale * 1080f / viewport.Height;
+            float fit = MathF.Min(viewport.Width / 1920f, viewport.Height / 1080f) * 1.11f;
+            return Math.Clamp(fit * Math.Clamp(interfaceScale, 0.7f, 1.6f), 0.65f, 2.25f);
         }
     }
 }

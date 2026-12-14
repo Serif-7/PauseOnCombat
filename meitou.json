@@ -1,9 +1,9 @@
 {
   "id": "pause-on-combat",
   "version": "1.1.0",
-  "apiVersion": 7,
+  "apiVersion": 4,
   "assemblies": ["PauseOnCombat.dll"],
   "entry": "PauseOnCombat.PauseOnCombatMod",
-  // Built against v0.28.0: API 7 added ModContext.MeitouUi, the Meitou HUD's toggle pill. Widen once tested on other builds.
+  // Built against v0.28.0: the Meitou UI button is placed against that HUD's Command Dock. Widen once tested on other builds.
   "gameVersion": ">=0.28.0",
 }
